@@ -122,7 +122,7 @@ fun AppLockScreen(onUnlockClick: () -> Unit) {
 @Composable
 fun CallRecorderApp() {
     val context = LocalContext.current
-    val categories = listOf("All", "Phone", "WhatsApp", "Messenger", "Telegram", "Viber", "SocialCall")
+    val categories = listOf("All", "StudioVoice", "Podcast", "Phone", "WhatsApp", "Messenger", "Telegram", "Viber", "SocialCall")
     var selectedCategory by remember { mutableStateOf("WhatsApp") }
     var filterCategory by remember { mutableStateOf("All") }
     var isRecording by remember { mutableStateOf(RecordingService.isRecording) }
