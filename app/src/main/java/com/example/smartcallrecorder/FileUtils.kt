@@ -17,7 +17,7 @@ object FileUtils {
 
     fun getRecordings(context: Context, categoryFilter: String = "All"): List<File> {
         val files = getRecordingsDir(context).listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".m4a") }
+            ?.filter { it.isFile && (it.name.endsWith(".m4a") || it.name.endsWith(".wav")) }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
 
