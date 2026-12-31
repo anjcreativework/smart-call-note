@@ -115,6 +115,7 @@ class RecordingService : Service() {
             val recorder = recorderAndBuffer.first
             val bufferSize = recorderAndBuffer.second
             audioRecord = recorder
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(category))
 
             val sessionId = recorder.audioSessionId
             try {
