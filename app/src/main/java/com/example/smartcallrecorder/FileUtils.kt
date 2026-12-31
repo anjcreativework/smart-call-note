@@ -17,21 +17,18 @@ object FileUtils {
 
     fun getRecordings(context: Context, categoryFilter: String = "All"): List<File> {
         val files = getRecordingsDir(context).listFiles()
-            ?.filter { it.isFile && (it.name.endsWith(".m4a") || it.name.endsWith(".wav")) }
+            ?.filter { it.isFile && (it.name.endsWith(".m4a", true) || it.name.endsWith(".wav", true)) }
             ?.sortedByDescending { it.lastModified() }
             ?: emptyList()
 
-        return if (categoryFilter == "All") {
-            files
-        } else {
-            files.filter { it.name.startsWith("${categoryFilter}_") }
-        }
+        return if (categoryFilter == "All") files
+        else files.filter { it.name.startsWith("${categoryFilter}_") }
     }
 
     fun formatSize(bytes: Long): String {
         if (bytes <= 0) return "0 B"
         val units = arrayOf("B", "KB", "MB", "GB")
-        val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt()
+        val digitGroups = (Math.log10(bytes.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
         return DecimalFormat("#,##0.#").format(bytes / Math.pow(1024.0, digitGroups.toDouble())) + " " + units[digitGroups]
     }
 
@@ -41,13 +38,14 @@ object FileUtils {
     }
 
     fun shareRecording(context: Context, file: File) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val mimeType = when (file.extension.lowercase(Locale.ROOT)) {
+            "wav" -> "audio/wav"
+            "m4a" -> "audio/mp4"
+            else -> "audio/*"
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "audio/mp4"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
