@@ -56,38 +56,41 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun authenticateUser(onSuccess: () -> Unit, onNoHardware: () -> Unit) {
-        val biometricManager = BiometricManager.from(this)
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                BiometricManager.Authenticators.DEVICE_CREDENTIAL
-
-        when (biometricManager.canAuthenticate(authenticators)) {
-            BiometricManager.BIOMETRIC_SUCCESS -> {
-                val executor = ContextCompat.getMainExecutor(this)
-                val prompt = BiometricPrompt(
-                    this,
-                    executor,
-                    object : BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                            super.onAuthenticationSucceeded(result)
-                            onSuccess()
+        try {
+            val biometricManager = BiometricManager.from(this)
+            val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    
+            when (biometricManager.canAuthenticate(authenticators)) {
+                BiometricManager.BIOMETRIC_SUCCESS -> {
+                    val executor = ContextCompat.getMainExecutor(this)
+                    val prompt = BiometricPrompt(
+                        this,
+                        executor,
+                        object : BiometricPrompt.AuthenticationCallback() {
+                            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                super.onAuthenticationSucceeded(result)
+                                onSuccess()
+                            }
                         }
-                    }
-                )
-                val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Unlock Smart Call Note")
-                    .setSubtitle("Use your fingerprint, face, or phone PIN to access recordings")
-                    .setAllowedAuthenticators(authenticators)
-                    .build()
-                prompt.authenticate(promptInfo)
+                    )
+                    val promptInfo = BiometricPrompt.PromptInfo.Builder()
+                        .setTitle("Unlock Smart Call Note")
+                        .setSubtitle("Use your fingerprint, face, or phone PIN to access recordings")
+                        .setAllowedAuthenticators(authenticators)
+                        .build()
+                    prompt.authenticate(promptInfo)
+                }
+                else -> onNoHardware()
             }
-            else -> onNoHardware()
+        } catch (e: Exception) {
+            onNoHardware()
         }
     }
 }
 
 @Composable
 fun AppLockScreen(onUnlockClick: () -> Unit) {
-    LaunchedEffect(Unit) { onUnlockClick() }
     Column(
         modifier = Modifier
             .fillMaxSize()
