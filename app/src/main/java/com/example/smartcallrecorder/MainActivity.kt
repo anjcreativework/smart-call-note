@@ -373,7 +373,7 @@ fun CallRecorderApp() {
         }
 
         Spacer(Modifier.height(8.dp))
-        LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(recordings, key = { it.absolutePath }) { file ->
                 val playingThis = currentlyPlaying == file.absolutePath
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = StudioCard)) {
