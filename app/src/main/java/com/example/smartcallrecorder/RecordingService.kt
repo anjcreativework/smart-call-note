@@ -21,8 +21,11 @@ import java.nio.ByteOrder
 import java.text.SimpleDateFormat
 import java.util.*
 import kotlin.concurrent.thread
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 class RecordingService : Service() {
 
@@ -40,12 +43,15 @@ class RecordingService : Service() {
         const val EXTRA_CATEGORY = "EXTRA_CATEGORY"
         const val CHANNEL_ID = "CallNoteRecordingChannel"
         const val NOTIFICATION_ID = 1001
-        private const val SAMPLE_RATE = 44100
+
+        private const val SAMPLE_RATE = 48000
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
-        // Loudspeaker eken ena voice eka boost karanna (2.5x volume boost)
-        private const val VOICE_GAIN_BOOST = 2.5f
+        private const val CLEAN_GAIN = 1.4f
+        private const val NOISE_GATE_THRESHOLD = 320.0
+        private const val HIGH_PASS_HZ = 90.0
 
+        @Volatile
         var isRecording: Boolean = false
             private set
     }
@@ -53,7 +59,7 @@ class RecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "General"
+                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "StudioVoice"
                 startForegroundRecording(category)
             }
             ACTION_STOP -> stopRecordingAndService()
@@ -63,57 +69,71 @@ class RecordingService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun startForegroundRecording(category: String) {
-        if (isRecording) return
+        if (isRecording || keepRecording) return
 
         createNotificationChannel()
-        val notification = buildNotification(category)
-
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            notification,
+            buildNotification(category),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             } else 0
         )
 
-        val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
-        val bufferSize = max(minBufferSize * 2, 4096)
-
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        val outputFile = File(FileUtils.getRecordingsDir(this), "${category}_${timeStamp}.wav")
-
         try {
-            audioRecord = AudioRecord(
+            val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+            if (minBufferSize <= 0) {
+                throw IllegalStateException("This device does not support 48kHz mono PCM recording (AudioRecord error $minBufferSize).")
+            }
+
+            val bufferSize = max(minBufferSize * 2, 8192)
+            val recorder = AudioRecord(
                 MediaRecorder.AudioSource.VOICE_RECOGNITION,
                 SAMPLE_RATE,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
                 bufferSize
             )
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                throw IllegalStateException("AudioRecord could not initialize at 48kHz on this device.")
+            }
+            audioRecord = recorder
 
-            val sessionId = audioRecord!!.audioSessionId
-
-            // Hardware Noise Suppression ON
+            val sessionId = recorder.audioSessionId
             if (NoiseSuppressor.isAvailable()) {
-                noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply {
-                    enabled = true
-                }
+                noiseSuppressor = NoiseSuppressor.create(sessionId)?.apply { enabled = true }
             }
-
-            // Hardware Automatic Gain Control ON
             if (AutomaticGainControl.isAvailable()) {
-                agc = AutomaticGainControl.create(sessionId)?.apply {
-                    enabled = true
-                }
+                agc = AutomaticGainControl.create(sessionId)?.apply { enabled = true }
             }
 
-            audioRecord?.startRecording()
+            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val recordingsDir = FileUtils.getRecordingsDir(this)
+            if (!recordingsDir.exists() && !recordingsDir.mkdirs()) {
+                throw IllegalStateException("Could not create recordings directory.")
+            }
+            val safeCategory = category.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val outputFile = File(recordingsDir, "${safeCategory}_HD_${timestamp}.wav")
+
+            recorder.startRecording()
+            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw IllegalStateException("Microphone did not enter recording state.")
+            }
+
             keepRecording = true
             isRecording = true
-
-            recordingThread = thread(start = true) {
-                writeWavFile(outputFile, bufferSize)
+            recordingThread = thread(name = "StudioVoiceRecorder", start = true) {
+                try {
+                    writeCleanStudioWav(outputFile, bufferSize)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    isRecording = false
+                    keepRecording = false
+                    stopSelf()
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -121,111 +141,112 @@ class RecordingService : Service() {
         }
     }
 
-    private fun writeWavFile(outputFile: File, bufferSize: Int) {
+    private fun writeCleanStudioWav(outputFile: File, bufferSize: Int) {
         val pcmBuffer = ShortArray(bufferSize / 2)
         val byteBuffer = ByteArray(bufferSize)
         var totalAudioLen = 0L
 
-        FileOutputStream(outputFile).use { fos ->
-            // Placeholder 44-byte WAV header
-            fos.write(ByteArray(44))
+        // One-pole high-pass filter: approximately 90Hz at 48kHz.
+        val hpAlpha = (1.0 - exp(-2.0 * Math.PI * HIGH_PASS_HZ / SAMPLE_RATE)).toFloat()
+        var previousInput = 0.0f
+        var previousOutput = 0.0f
 
+        // Block RMS gate with smoothed attack/release to reduce pumping and clicks.
+        var gateGain = 0.0f
+
+        FileOutputStream(outputFile).use { fos ->
+            fos.write(ByteArray(44))
             while (keepRecording) {
-                val readCount = audioRecord?.read(pcmBuffer, 0, pcmBuffer.size) ?: 0
-                if (readCount > 0) {
-                    val bb = ByteBuffer.wrap(byteBuffer, 0, readCount * 2).order(ByteOrder.LITTLE_ENDIAN)
-                    for (i in 0 until readCount) {
-                        // Software voice boost + clipping protection
-                        val boosted = (pcmBuffer[i] * VOICE_GAIN_BOOST).toInt()
-                        val clamped = max(Short.MIN_VALUE.toInt(), min(Short.MAX_VALUE.toInt(), boosted)).toShort()
-                        bb.putShort(clamped)
-                    }
-                    fos.write(byteBuffer, 0, readCount * 2)
-                    totalAudioLen += readCount * 2
+                val recorder = audioRecord ?: break
+                val readCount = recorder.read(pcmBuffer, 0, pcmBuffer.size, AudioRecord.READ_BLOCKING)
+                if (readCount < 0) {
+                    if (keepRecording) throw IllegalStateException("AudioRecord read failed: $readCount")
+                    break
                 }
+                if (readCount == 0) continue
+
+                val filteredSamples = FloatArray(readCount)
+                var sumSquares = 0.0
+                for (i in 0 until readCount) {
+                    val input = pcmBuffer[i].toFloat()
+                    val output = previousOutput + hpAlpha * (input - previousInput)
+                    previousInput = input
+                    previousOutput = output
+                    filteredSamples[i] = output
+                    sumSquares += output.toDouble() * output.toDouble()
+                }
+
+                val rms = sqrt(sumSquares / readCount)
+                val targetGate = if (rms >= NOISE_GATE_THRESHOLD) 1.0f else 0.0f
+                val attack = 0.35f
+                val release = 0.08f
+                val smoothing = if (targetGate > gateGain) attack else release
+                gateGain += (targetGate - gateGain) * smoothing
+
+                val bb = ByteBuffer.wrap(byteBuffer, 0, readCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+                for (i in 0 until readCount) {
+                    val processed = (filteredSamples[i] * gateGain * CLEAN_GAIN).toInt()
+                    val clamped = max(Short.MIN_VALUE.toInt(), min(Short.MAX_VALUE.toInt(), processed))
+                    bb.putShort(clamped.toShort())
+                }
+                fos.write(byteBuffer, 0, readCount * 2)
+                totalAudioLen += readCount * 2L
             }
         }
-
-        // Update WAV header with final file size
         updateWavHeader(outputFile, totalAudioLen)
     }
 
-    private fun updateWavHeader(file: File, totalAudioLen: Long) {
-        val totalDataLen = totalAudioLen + 36
-        val byteRate = (SAMPLE_RATE * 1 * 16 / 8).toLong()
+    private fun updateWavHeader(file: File, audioLength: Long) {
+        val dataLength = audioLength.coerceAtMost(0xFFFFFFFFL - 36L)
+        val riffLength = dataLength + 36L
+        val byteRate = SAMPLE_RATE * 2L
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+        header.put("RIFF".toByteArray(Charsets.US_ASCII))
+        header.putInt(riffLength.toInt())
+        header.put("WAVE".toByteArray(Charsets.US_ASCII))
+        header.put("fmt ".toByteArray(Charsets.US_ASCII))
+        header.putInt(16)
+        header.putShort(1)
+        header.putShort(1)
+        header.putInt(SAMPLE_RATE)
+        header.putInt(byteRate.toInt())
+        header.putShort(2)
+        header.putShort(16)
+        header.put("data".toByteArray(Charsets.US_ASCII))
+        header.putInt(dataLength.toInt())
 
-        val header = ByteArray(44)
-        header[0] = 'R'.code.toByte()
-        header[1] = 'I'.code.toByte()
-        header[2] = 'F'.code.toByte()
-        header[3] = 'F'.code.toByte()
-        header[4] = (totalDataLen and 0xff).toByte()
-        header[5] = ((totalDataLen shr 8) and 0xff).toByte()
-        header[6] = ((totalDataLen shr 16) and 0xff).toByte()
-        header[7] = ((totalDataLen shr 24) and 0xff).toByte()
-        header[8] = 'W'.code.toByte()
-        header[9] = 'A'.code.toByte()
-        header[10] = 'V'.code.toByte()
-        header[11] = 'E'.code.toByte()
-        header[12] = 'f'.code.toByte()
-        header[13] = 'm'.code.toByte()
-        header[14] = 't'.code.toByte()
-        header[15] = ' '.code.toByte()
-        header[16] = 16
-        header[17] = 0
-        header[18] = 0
-        header[19] = 0
-        header[20] = 1 // PCM format
-        header[21] = 0
-        header[22] = 1 // Mono
-        header[23] = 0
-        header[24] = (SAMPLE_RATE and 0xff).toByte()
-        header[25] = ((SAMPLE_RATE shr 8) and 0xff).toByte()
-        header[26] = ((SAMPLE_RATE shr 16) and 0xff).toByte()
-        header[27] = ((SAMPLE_RATE shr 24) and 0xff).toByte()
-        header[28] = (byteRate and 0xff).toByte()
-        header[29] = ((byteRate shr 8) and 0xff).toByte()
-        header[30] = ((byteRate shr 16) and 0xff).toByte()
-        header[31] = ((byteRate shr 24) and 0xff).toByte()
-        header[32] = 2
-        header[33] = 0
-        header[34] = 16
-        header[35] = 0
-        header[36] = 'd'.code.toByte()
-        header[37] = 'a'.code.toByte()
-        header[38] = 't'.code.toByte()
-        header[39] = 'a'.code.toByte()
-        header[40] = (totalAudioLen and 0xff).toByte()
-        header[41] = ((totalAudioLen shr 8) and 0xff).toByte()
-        header[42] = ((totalAudioLen shr 16) and 0xff).toByte()
-        header[43] = ((totalAudioLen shr 24) and 0xff).toByte()
-
-        try {
-            RandomAccessFile(file, "rw").use { raf ->
-                raf.seek(0)
-                raf.write(header)
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        RandomAccessFile(file, "rw").use { raf ->
+            raf.seek(0)
+            raf.write(header.array())
         }
     }
 
     private fun stopRecordingAndService() {
         keepRecording = false
+        // Stop first to unblock a blocking AudioRecord.read(), then wait for WAV finalization.
         try {
-            recordingThread?.join(1000)
-            audioRecord?.stop()
+            audioRecord?.let { recorder ->
+                if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+            }
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+
+        try {
+            if (Thread.currentThread() !== recordingThread) recordingThread?.join(3000)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
         } finally {
-            noiseSuppressor?.release()
+            recordingThread = null
+            try { noiseSuppressor?.release() } catch (_: Exception) { }
             noiseSuppressor = null
-            agc?.release()
+            try { agc?.release() } catch (_: Exception) { }
             agc = null
-            audioRecord?.release()
+            try { audioRecord?.release() } catch (_: Exception) { }
             audioRecord = null
             isRecording = false
         }
+
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -234,7 +255,7 @@ class RecordingService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Active Call & Voice Recording",
+                "HD Studio Voice Recording",
                 NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -247,10 +268,9 @@ class RecordingService : Service() {
             this, 0, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Recording ($category) • Enhanced")
-            .setContentText("Noise reduction & voice boost active. Use loudspeaker.")
+            .setContentTitle("HD Studio Recording ($category)")
+            .setContentText("48kHz • High-pass filter & noise gate active")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .addAction(android.R.drawable.ic_media_pause, "Stop", stopPendingIntent)
