@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 private val StudioBg = Color(0xFF0F172A)
