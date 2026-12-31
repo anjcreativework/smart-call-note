@@ -2,6 +2,7 @@ package com.example.smartcallrecorder
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
@@ -12,41 +13,60 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.io.File
+import kotlinx.coroutines.delay
+
+private val StudioBg = Color(0xFF0F172A)
+private val StudioCard = Color(0xFF1E293B)
+private val StudioAccent = Color(0xFF38BDF8)
+private val StudioGreen = Color(0xFF10B981)
+private val StudioRed = Color(0xFFEF4444)
+
+private val StudioDarkScheme = darkColorScheme(
+    primary = StudioAccent,
+    background = StudioBg,
+    surface = StudioCard,
+    onBackground = Color.White,
+    onSurface = Color.White,
+    onSurfaceVariant = Color(0xFF94A3B8)
+)
 
 class MainActivity : FragmentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             var isUnlocked by remember { mutableStateOf(false) }
-
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+            MaterialTheme(colorScheme = StudioDarkScheme) {
+                Surface(modifier = Modifier.fillMaxSize(), color = StudioBg) {
                     if (!isUnlocked) {
-                        AppLockScreen(
-                            onUnlockClick = {
-                                authenticateUser(
-                                    onSuccess = { isUnlocked = true },
-                                    onNoHardware = { isUnlocked = true }
-                                )
-                            }
-                        )
+                        AppLockScreen {
+                            authenticateUser(
+                                onSuccess = { isUnlocked = true },
+                                onNoHardware = { isUnlocked = true }
+                            )
+                        }
                     } else {
                         CallRecorderApp()
                     }
@@ -57,33 +77,30 @@ class MainActivity : FragmentActivity() {
 
     private fun authenticateUser(onSuccess: () -> Unit, onNoHardware: () -> Unit) {
         try {
-            val biometricManager = BiometricManager.from(this)
+            val manager = BiometricManager.from(this)
             val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
-    
-            when (biometricManager.canAuthenticate(authenticators)) {
-                BiometricManager.BIOMETRIC_SUCCESS -> {
-                    val executor = ContextCompat.getMainExecutor(this)
-                    val prompt = BiometricPrompt(
-                        this,
-                        executor,
-                        object : BiometricPrompt.AuthenticationCallback() {
-                            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                                super.onAuthenticationSucceeded(result)
-                                onSuccess()
-                            }
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            if (manager.canAuthenticate(authenticators) == BiometricManager.BIOMETRIC_SUCCESS) {
+                val prompt = BiometricPrompt(
+                    this,
+                    ContextCompat.getMainExecutor(this),
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                            super.onAuthenticationSucceeded(result)
+                            onSuccess()
                         }
-                    )
-                    val promptInfo = BiometricPrompt.PromptInfo.Builder()
-                        .setTitle("Unlock Smart Call Note")
-                        .setSubtitle("Use your fingerprint, face, or phone PIN to access recordings")
-                        .setAllowedAuthenticators(authenticators)
-                        .build()
-                    prompt.authenticate(promptInfo)
-                }
-                else -> onNoHardware()
+                    }
+                )
+                val info = BiometricPrompt.PromptInfo.Builder()
+                    .setTitle("Unlock Smart Call Note")
+                    .setSubtitle("Verify to access studio recordings")
+                    .setAllowedAuthenticators(authenticators)
+                    .build()
+                prompt.authenticate(info)
+            } else {
+                onNoHardware()
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             onNoHardware()
         }
     }
@@ -92,29 +109,23 @@ class MainActivity : FragmentActivity() {
 @Composable
 fun AppLockScreen(onUnlockClick: () -> Unit) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
+        modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = Icons.Default.Lock,
-            contentDescription = "Locked",
-            modifier = Modifier.size(64.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text("Recordings Locked", style = MaterialTheme.typography.headlineSmall)
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            "Verify your identity to view and play your recordings.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(24.dp))
-        Button(onClick = onUnlockClick) {
-            Text("Unlock with Fingerprint / PIN")
+        Box(
+            modifier = Modifier.size(80.dp).clip(CircleShape).background(StudioCard),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(36.dp), tint = StudioAccent)
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("Smart Call Note Studio", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text("Your recordings are protected on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(28.dp))
+        Button(onClick = onUnlockClick, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
+            Text("Unlock Studio", fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -123,14 +134,20 @@ fun AppLockScreen(onUnlockClick: () -> Unit) {
 fun CallRecorderApp() {
     val context = LocalContext.current
     val categories = listOf("All", "StudioVoice", "Podcast", "Phone", "WhatsApp", "Messenger", "Telegram", "Viber", "SocialCall")
-    var selectedCategory by remember { mutableStateOf("WhatsApp") }
+    var selectedCategory by remember { mutableStateOf("StudioVoice") }
     var filterCategory by remember { mutableStateOf("All") }
-    var isRecording by remember { mutableStateOf(RecordingService.isRecording) }
+
+    val isRecording by RecordingService.isRecordingFlow.collectAsState()
+    val isPaused by RecordingService.isPausedFlow.collectAsState()
+    val elapsedSec by RecordingService.elapsedSecondsFlow.collectAsState()
+    val amplitude by RecordingService.amplitudeFlow.collectAsState()
+
+    var gainBoost by remember { mutableFloatStateOf(1.5f) }
+    var noiseGateOn by remember { mutableStateOf(true) }
     var floatingEnabled by remember { mutableStateOf(false) }
     var recordings by remember { mutableStateOf(FileUtils.getRecordings(context, filterCategory)) }
     var currentlyPlaying by remember { mutableStateOf<String?>(null) }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-
     var fileToRename by remember { mutableStateOf<File?>(null) }
     var newFileName by remember { mutableStateOf("") }
 
@@ -139,26 +156,41 @@ fun CallRecorderApp() {
     ) { }
 
     LaunchedEffect(Unit) {
-        val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        permissionLauncher.launch(perms.toTypedArray())
+        if (permissions.any {
+                ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+            }) {
+            permissionLauncher.launch(permissions.toTypedArray())
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        if (!isRecording) {
+            delay(350)
+            recordings = FileUtils.getRecordings(context, filterCategory)
+        }
     }
 
     DisposableEffect(Unit) {
-        onDispose { mediaPlayer?.release() }
+        onDispose {
+            mediaPlayer?.release()
+            mediaPlayer = null
+        }
     }
 
     if (fileToRename != null) {
         AlertDialog(
             onDismissRequest = { fileToRename = null },
+            containerColor = StudioCard,
             title = { Text("Rename Recording") },
             text = {
                 OutlinedTextField(
                     value = newFileName,
                     onValueChange = { newFileName = it },
-                    label = { Text("New file name") },
+                    label = { Text("File name") },
                     singleLine = true
                 )
             },
@@ -166,193 +198,248 @@ fun CallRecorderApp() {
                 TextButton(onClick = {
                     val target = fileToRename
                     if (target != null && newFileName.isNotBlank()) {
-                        val cleanName = newFileName.trim().removeSuffix(".m4a")
-                        val renamedFile = File(target.parent, "$cleanName.m4a")
-                        if (target.renameTo(renamedFile)) {
+                        val extension = target.extension.lowercase().let { if (it.isBlank()) "wav" else it }
+                        val cleanName = newFileName.trim().removeSuffix(".wav").removeSuffix(".m4a")
+                        val destination = File(target.parentFile, "$cleanName.$extension")
+                        if (cleanName.isNotBlank() && !destination.exists() && target.renameTo(destination)) {
                             recordings = FileUtils.getRecordings(context, filterCategory)
                         }
                     }
                     fileToRename = null
-                }) {
-                    Text("Save")
-                }
+                }) { Text("Save") }
             },
-            dismissButton = {
-                TextButton(onClick = { fileToRename = null }) { Text("Cancel") }
-            }
+            dismissButton = { TextButton(onClick = { fileToRename = null }) { Text("Cancel") } }
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Text("Smart Call Note", style = MaterialTheme.typography.headlineMedium)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            "Turn on Loudspeaker during calls for best clarity. All recordings stay strictly on your device.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text("Record as:", style = MaterialTheme.typography.labelLarge)
+    Column(modifier = Modifier.fillMaxSize().background(StudioBg).padding(16.dp)) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            categories.filter { it != "All" && it != "SocialCall" }.forEach { cat ->
-                FilterChip(
-                    selected = selectedCategory == cat,
-                    onClick = { selectedCategory = cat },
-                    label = { Text(cat) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Button(
-            onClick = {
-                val intent = Intent(context, RecordingService::class.java)
-                if (!isRecording) {
-                    intent.action = RecordingService.ACTION_START
-                    intent.putExtra(RecordingService.EXTRA_CATEGORY, selectedCategory)
-                    ContextCompat.startForegroundService(context, intent)
-                    isRecording = true
-                } else {
-                    intent.action = RecordingService.ACTION_STOP
-                    context.startService(intent)
-                    isRecording = false
-                    recordings = FileUtils.getRecordings(context, filterCategory)
-                }
-            },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-            )
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(if (isRecording) "Stop Recording" else "Start Recording ($selectedCategory)")
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedButton(
-            onClick = {
+            Column {
+                Text("Smart Call Note", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Studio HD Recorder • 100% Local", style = MaterialTheme.typography.bodySmall, color = StudioAccent)
+            }
+            IconButton(onClick = {
                 if (!Settings.canDrawOverlays(context)) {
-                    val intent = Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:${context.packageName}")
+                    context.startActivity(
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
                     )
-                    context.startActivity(intent)
                 } else {
-                    val serviceIntent = Intent(context, FloatingWidgetService::class.java)
+                    val widgetIntent = Intent(context, FloatingWidgetService::class.java)
                     if (!floatingEnabled) {
-                        context.startService(serviceIntent)
+                        context.startService(widgetIntent)
                         floatingEnabled = true
                     } else {
-                        context.stopService(serviceIntent)
+                        context.stopService(widgetIntent)
                         floatingEnabled = false
                     }
                 }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(if (floatingEnabled) "Hide Floating Button" else "Show Floating Call Button")
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        Text("Saved Recordings", style = MaterialTheme.typography.titleMedium)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            categories.forEach { cat ->
-                FilterChip(
-                    selected = filterCategory == cat,
-                    onClick = {
-                        filterCategory = cat
-                        recordings = FileUtils.getRecordings(context, filterCategory)
-                    },
-                    label = { Text(cat) }
+            }) {
+                Icon(
+                    imageVector = if (floatingEnabled) Icons.Default.LayersClear else Icons.Default.Layers,
+                    contentDescription = "Floating Call Button",
+                    tint = if (floatingEnabled) StudioGreen else Color.White
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(Modifier.height(14.dp))
 
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(recordings, key = { it.absolutePath }) { file ->
-                val isPlayingThis = currentlyPlaying == file.absolutePath
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = StudioCard)
+        ) {
+            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val minutes = elapsedSec / 60
+                val seconds = elapsedSec % 60
+                Text(
+                    text = String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds),
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isRecording && !isPaused) StudioRed else Color.White
+                )
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { if (isRecording && !isPaused) amplitude else 0f },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                    color = if (amplitude > 0.85f) StudioRed else StudioGreen,
+                    trackColor = StudioBg
+                )
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(file.name, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "${FileUtils.formatDate(file.lastModified())} • ${FileUtils.formatSize(file.length())}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
+                    Text("Mic Gain: ${String.format(Locale.getDefault(), "%.1f", gainBoost)}x", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Noise Gate", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.width(6.dp))
+                        Switch(checked = noiseGateOn, onCheckedChange = { noiseGateOn = it }, enabled = !isRecording)
+                    }
+                }
+                Slider(value = gainBoost, onValueChange = { gainBoost = it }, valueRange = 1.0f..3.0f, enabled = !isRecording)
+
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (isRecording) {
+                        OutlinedButton(
+                            onClick = {
+                                val action = if (isPaused) RecordingService.ACTION_RESUME else RecordingService.ACTION_PAUSE
+                                context.startService(Intent(context, RecordingService::class.java).setAction(action))
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            IconButton(onClick = {
-                                if (isPlayingThis) {
-                                    mediaPlayer?.stop()
-                                    mediaPlayer?.release()
-                                    mediaPlayer = null
-                                    currentlyPlaying = null
-                                } else {
+                            Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isPaused) "Resume" else "Pause")
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val hasMicrophonePermission = ContextCompat.checkSelfPermission(
+                                context, Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+
+                            if (!hasMicrophonePermission) {
+                                permissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+                                return@Button
+                            }
+
+                            val intent = Intent(context, RecordingService::class.java)
+                            if (!isRecording) {
+                                intent.action = RecordingService.ACTION_START
+                                intent.putExtra(RecordingService.EXTRA_CATEGORY, selectedCategory)
+                                intent.putExtra(RecordingService.EXTRA_GAIN, gainBoost)
+                                intent.putExtra(RecordingService.EXTRA_NOISE_GATE, noiseGateOn)
+                                ContextCompat.startForegroundService(context, intent)
+                            } else {
+                                intent.action = RecordingService.ACTION_STOP
+                                context.startService(intent)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (isRecording) StudioRed else StudioAccent)
+                    ) {
+                        Icon(if (isRecording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null, tint = Color.Black)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isRecording) "Stop" else "Record", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categories.filter { it != "All" }.forEach { category ->
+                FilterChip(
+                    selected = selectedCategory == category,
+                    onClick = { selectedCategory = category },
+                    label = { Text(category) },
+                    enabled = !isRecording
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("Library (${recordings.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categories.forEach { category ->
+                FilterChip(
+                    selected = filterCategory == category,
+                    onClick = {
+                        filterCategory = category
+                        recordings = FileUtils.getRecordings(context, category)
+                    },
+                    label = { Text(category) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(recordings, key = { it.absolutePath }) { file ->
+                val playingThis = currentlyPlaying == file.absolutePath
+                Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = StudioCard)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = {
+                            if (playingThis) {
+                                mediaPlayer?.stop()
+                                mediaPlayer?.release()
+                                mediaPlayer = null
+                                currentlyPlaying = null
+                            } else {
+                                try {
                                     mediaPlayer?.release()
                                     mediaPlayer = MediaPlayer().apply {
                                         setDataSource(file.absolutePath)
                                         prepare()
+                                        setOnCompletionListener {
+                                            currentlyPlaying = null
+                                            release()
+                                            mediaPlayer = null
+                                        }
                                         start()
-                                        setOnCompletionListener { currentlyPlaying = null }
                                     }
                                     currentlyPlaying = file.absolutePath
-                                }
-                            }) {
-                                Icon(
-                                    imageVector = if (isPlayingThis) Icons.Default.Stop else Icons.Default.PlayArrow,
-                                    contentDescription = "Play or Stop"
-                                )
-                            }
-                            IconButton(onClick = {
-                                newFileName = file.name.removeSuffix(".m4a")
-                                fileToRename = file
-                            }) {
-                                Icon(Icons.Default.Edit, contentDescription = "Rename")
-                            }
-                            IconButton(onClick = {
-                                FileUtils.shareRecording(context, file)
-                            }) {
-                                Icon(Icons.Default.Share, contentDescription = "Share")
-                            }
-                            IconButton(onClick = {
-                                if (isPlayingThis) {
+                                } catch (e: Exception) {
                                     mediaPlayer?.release()
                                     mediaPlayer = null
                                     currentlyPlaying = null
+                                    android.util.Log.e("MainActivity", "Could not play recording", e)
                                 }
-                                if (file.delete()) {
-                                    recordings = FileUtils.getRecordings(context, filterCategory)
-                                }
-                            }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete")
                             }
+                        }) {
+                            Icon(
+                                imageVector = if (playingThis) Icons.Default.StopCircle else Icons.Default.PlayCircle,
+                                contentDescription = "Play",
+                                tint = StudioAccent,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                            Text(file.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text(
+                                "${FileUtils.formatDate(file.lastModified())} • ${FileUtils.formatSize(file.length())}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            newFileName = file.name.substringBeforeLast(".")
+                            fileToRename = file
+                        }) { Icon(Icons.Default.Edit, contentDescription = "Rename", modifier = Modifier.size(20.dp)) }
+                        IconButton(onClick = { FileUtils.shareRecording(context, file) }) {
+                            Icon(Icons.Default.Share, contentDescription = "Share", modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(onClick = {
+                            if (playingThis) {
+                                mediaPlayer?.release()
+                                mediaPlayer = null
+                                currentlyPlaying = null
+                            }
+                            if (file.delete()) recordings = FileUtils.getRecordings(context, filterCategory)
+                        }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = StudioRed, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
