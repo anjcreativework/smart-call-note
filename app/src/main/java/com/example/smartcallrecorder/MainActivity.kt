@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -185,6 +186,16 @@ fun CallRecorderApp() {
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var fileToRename by remember { mutableStateOf<File?>(null) }
     var newFileName by remember { mutableStateOf("") }
+
+    var pendingDeleteFile by remember { mutableStateOf<File?>(null) }
+    val deleteRequestLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            recordings = FileUtils.getRecordings(context, filterCategory)
+        }
+        pendingDeleteFile = null
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -483,7 +494,37 @@ fun CallRecorderApp() {
                                 mediaPlayer = null
                                 currentlyPlaying = null
                             }
-                            if (file.delete()) recordings = FileUtils.getRecordings(context, filterCategory)
+                            if (FileUtils.deleteRecording(context, file)) {
+                                recordings = FileUtils.getRecordings(context, filterCategory)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                try {
+                                    val collection = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                                    val selection = "${android.provider.MediaStore.Audio.Media.DATA}=?"
+                                    val selectionArgs = arrayOf(file.absolutePath)
+                                    context.contentResolver.query(
+                                        collection,
+                                        arrayOf(android.provider.MediaStore.Audio.Media._ID),
+                                        selection,
+                                        selectionArgs,
+                                        null
+                                    )?.use { cursor ->
+                                        if (cursor.moveToFirst()) {
+                                            val id = cursor.getLong(0)
+                                            val contentUri = android.content.ContentUris.withAppendedId(collection, id)
+                                            val pendingIntent = android.provider.MediaStore.createDeleteRequest(
+                                                context.contentResolver,
+                                                listOf(contentUri)
+                                            )
+                                            pendingDeleteFile = file
+                                            deleteRequestLauncher.launch(
+                                                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                                            )
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                }
+                            }
                         }) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete", tint = StudioRed, modifier = Modifier.size(20.dp))
                         }
