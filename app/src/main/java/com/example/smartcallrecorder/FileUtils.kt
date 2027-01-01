@@ -3,6 +3,7 @@ package com.example.smartcallrecorder
 import android.content.Context
 import android.content.Intent
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import java.io.File
 import java.text.DecimalFormat
@@ -46,6 +47,24 @@ object FileUtils {
             allFiles
         } else {
             allFiles.filter { it.name.startsWith("${categoryFilter}_") }
+        }
+    }
+
+    // Delete app-owned recordings directly, then try MediaStore for shared audio files.
+    @Suppress("DEPRECATION")
+    fun deleteRecording(context: Context, file: File): Boolean {
+        if (file.delete()) return true
+
+        return try {
+            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val selection = "${MediaStore.Audio.Media.DATA}=?"
+            val selectionArgs = arrayOf(file.absolutePath)
+            val rows = context.contentResolver.delete(collection, selection, selectionArgs)
+            rows > 0
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
         }
     }
 
