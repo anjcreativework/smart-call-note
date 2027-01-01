@@ -6,26 +6,25 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M54,28c-6.63,0 -12,5.37 -12,12v14c0,6.63 5.37,12 12,12s12,-5.37 12,-12V40C66,33.37 60.63,28 54,28z" />
+        android:pathData="M42.5,35.5c1.5,3.2 2.4,6.7 2.4,10.4c0,1.1 -0.9,2 -2,2h-5.2c-1.1,0 -2,-0.9 -2,-2c0,-14.3 11.6,-25.9 25.9,-25.9c1.1,0 2,0.9 2,2v5.2c0,1.1 -0.9,2 -2,2c-3.7,0 -7.2,0.9 -10.4,2.4c-0.7,0.3 -1.6,0.1 -2.1,-0.5l-4.2,-4.2c-0.5,-0.5 -0.5,-1.4 0,-1.9C45.9,30.1 41.2,32.7 42.5,35.5z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#64FFDA"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,28 A26,26 0 1,1 32,66" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,42c-5,0 -9,4 -9,9v10c0,5 4,9 9,9s9,-4 9,-9V51C63,46 59,42 54,42z" />
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="4.5"
+        android:strokeWidth="4"
         android:strokeLineCap="round"
-        android:pathData="M36,52c0,9.94 8.06,18 18,18s18,-8.06 18,-18" />
+        android:pathData="M40,59c0,7.7 6.3,14 14,14s14,-6.3 14,-14 M54,73v7 M46,80h16" />
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4.5"
-        android:strokeLineCap="round"
-        android:pathData="M54,70v10 M44,80h20" />
-    <path
-        android:strokeColor="#64FFDA"
+        android:strokeColor="#38BDF8"
         android:strokeWidth="3.5"
         android:strokeLineCap="round"
-        android:pathData="M26,46v12 M18,50v4" />
-    <path
-        android:strokeColor="#64FFDA"
-        android:strokeWidth="3.5"
-        android:strokeLineCap="round"
-        android:pathData="M82,46v12 M90,50v4" />
+        android:pathData="M24,48v10 M84,48v10" />
 </vector>
