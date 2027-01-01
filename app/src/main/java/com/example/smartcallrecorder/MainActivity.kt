@@ -1,12 +1,14 @@
 package com.example.smartcallrecorder
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -33,11 +35,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.delay
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.MobileAds
 
 private val StudioBg = Color(0xFF0F172A)
 private val StudioCard = Color(0xFF1E293B)
@@ -55,17 +62,23 @@ private val StudioDarkScheme = darkColorScheme(
 )
 
 class MainActivity : FragmentActivity() {
+    private val isUnlockedState = mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        MobileAds.initialize(this) {}
+        AdManager.loadInterstitial(this)
+        AdManager.loadRewarded(this)
         setContent {
-            var isUnlocked by remember { mutableStateOf(false) }
+            val isUnlocked by isUnlockedState
             MaterialTheme(colorScheme = StudioDarkScheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = StudioBg) {
                     if (!isUnlocked) {
                         AppLockScreen {
                             authenticateUser(
-                                onSuccess = { isUnlocked = true },
-                                onNoHardware = { isUnlocked = true }
+                                onSuccess = { isUnlockedState.value = true },
+                                onNoHardware = { isUnlockedState.value = true }
                             )
                         }
                     } else {
@@ -74,6 +87,11 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!RecordingService.isRecording) isUnlockedState.value = false
     }
 
     private fun authenticateUser(onSuccess: () -> Unit, onNoHardware: () -> Unit) {
@@ -132,8 +150,23 @@ fun AppLockScreen(onUnlockClick: () -> Unit) {
 }
 
 @Composable
+fun BannerAdView() {
+    AndroidView(
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+        factory = { context ->
+            AdView(context).apply {
+                setAdSize(AdSize.BANNER)
+                adUnitId = AdManager.BANNER_ID
+                loadAd(AdRequest.Builder().build())
+            }
+        }
+    )
+}
+
+@Composable
 fun CallRecorderApp() {
     val context = LocalContext.current
+    val activity = context as? Activity
     val categories = listOf("All", "StudioVoice", "Podcast", "Phone", "WhatsApp", "Messenger", "Telegram", "Viber", "SocialCall")
     var selectedCategory by remember { mutableStateOf("StudioVoice") }
     var filterCategory by remember { mutableStateOf("All") }
@@ -144,6 +177,7 @@ fun CallRecorderApp() {
     val amplitude by RecordingService.amplitudeFlow.collectAsState()
 
     var gainBoost by remember { mutableFloatStateOf(1.5f) }
+    var proUnlocked by remember { mutableStateOf(false) }
     var noiseGateOn by remember { mutableStateOf(true) }
     var floatingEnabled by remember { mutableStateOf(false) }
     var recordings by remember { mutableStateOf(FileUtils.getRecordings(context, filterCategory)) }
@@ -286,6 +320,17 @@ fun CallRecorderApp() {
                 }
                 Slider(value = gainBoost, onValueChange = { gainBoost = it }, valueRange = 1.0f..3.0f, enabled = !isRecording)
 
+                if (!proUnlocked) {
+                    TextButton(onClick = {
+                        if (activity != null) AdManager.showRewarded(activity) { proUnlocked = true; gainBoost = 2.5f }
+                    }) {
+                        Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFFACC15), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Watch Ad • Unlock Pro Gain", color = Color(0xFFFACC15), fontSize = 12.sp)
+                    }
+                } else {
+                    Text("Pro Gain Active ✓", color = StudioGreen, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (isRecording) {
@@ -324,6 +369,7 @@ fun CallRecorderApp() {
                             } else {
                                 intent.action = RecordingService.ACTION_STOP
                                 context.startService(intent)
+                                if (activity != null) AdManager.showInterstitialEvery3rdSave(activity)
                             }
                         },
                         modifier = Modifier.weight(1f).height(48.dp),
@@ -446,5 +492,6 @@ fun CallRecorderApp() {
                 }
             }
         }
+        BannerAdView()
     }
 }
