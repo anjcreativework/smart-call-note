@@ -434,24 +434,24 @@ fun CallRecorderApp() {
                                 mediaPlayer = null
                                 currentlyPlaying = null
                             } else {
+                                mediaPlayer?.release()
                                 try {
-                                    mediaPlayer?.release()
                                     mediaPlayer = MediaPlayer().apply {
-                                        setDataSource(file.absolutePath)
+                                        setDataSource(context, Uri.fromFile(file))
                                         prepare()
+                                        start()
                                         setOnCompletionListener {
                                             currentlyPlaying = null
                                             release()
                                             mediaPlayer = null
                                         }
-                                        start()
                                     }
                                     currentlyPlaying = file.absolutePath
                                 } catch (e: Exception) {
+                                    e.printStackTrace()
                                     mediaPlayer?.release()
                                     mediaPlayer = null
                                     currentlyPlaying = null
-                                    android.util.Log.e("MainActivity", "Could not play recording", e)
                                 }
                             }
                         }) {
