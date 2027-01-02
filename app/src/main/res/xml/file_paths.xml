@@ -2,4 +2,5 @@
 <paths>
     <external-files-path name="recordings" path="Recordings/" />
     <external-path name="helper_recordings" path="Music/SmartCallNote/" />
+    <external-path name="screen_recordings" path="Movies/SmartCallNote/" />
 </paths>
