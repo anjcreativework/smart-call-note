@@ -53,7 +53,7 @@ object FileUtils {
     // Delete app-owned recordings directly, then try MediaStore for shared audio files.
     @Suppress("DEPRECATION")
     fun deleteRecording(context: Context, file: File): Boolean {
-        if (file.delete()) return true
+        if (file.exists() && file.delete()) return true
 
         return try {
             val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
