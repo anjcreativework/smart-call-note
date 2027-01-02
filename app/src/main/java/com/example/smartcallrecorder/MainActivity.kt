@@ -212,6 +212,7 @@ fun CallRecorderApp() {
     var noiseGateOn by remember { mutableStateOf(true) }
     var floatingEnabled by remember { mutableStateOf(false) }
     var recordings by remember { mutableStateOf(FileUtils.getRecordings(context, filterCategory)) }
+    var videoRecordings by remember { mutableStateOf(VideoUtils.getScreenRecordings(context)) }
     var currentlyPlaying by remember { mutableStateOf<String?>(null) }
     var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     var fileToRename by remember { mutableStateOf<File?>(null) }
@@ -225,6 +226,14 @@ fun CallRecorderApp() {
             recordings = FileUtils.getRecordings(context, filterCategory)
         }
         pendingDeleteFile = null
+    }
+
+    val videoDeleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            videoRecordings = VideoUtils.getScreenRecordings(context)
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -243,6 +252,13 @@ fun CallRecorderApp() {
             }
         }
         permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    LaunchedEffect(isScreenRecording) {
+        if (!isScreenRecording) {
+            delay(600)
+            videoRecordings = VideoUtils.getScreenRecordings(context)
+        }
     }
 
     LaunchedEffect(isRecording) {
@@ -686,6 +702,112 @@ fun CallRecorderApp() {
                 }
             }
         }
+
+        if (videoRecordings.isNotEmpty()) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "Saved Screen Recordings",
+                color = Color(0xFF38BDF8),
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                modifier = Modifier.padding(horizontal = 0.dp, vertical = 8.dp)
+            )
+
+            videoRecordings.forEach { videoFile ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = videoFile.name,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${videoFile.length() / (1024 * 1024)} MB",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        IconButton(onClick = {
+                            try {
+                                val uri = androidx.core.content.FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    videoFile
+                                )
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(uri, "video/mp4")
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(intent)
+                            } catch (e: Exception) {
+                                e.printStackTrace()
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Play Video",
+                                tint = Color(0xFF2DD4BF)
+                            )
+                        }
+
+                        IconButton(onClick = {
+                            if (VideoUtils.deleteVideo(context, videoFile)) {
+                                videoRecordings = VideoUtils.getScreenRecordings(context)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                try {
+                                    val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                                    val selection = "${MediaStore.Video.Media.DATA}=?"
+                                    val selectionArgs = arrayOf(videoFile.absolutePath)
+                                    context.contentResolver.query(
+                                        collection,
+                                        arrayOf(MediaStore.Video.Media._ID),
+                                        selection,
+                                        selectionArgs,
+                                        null
+                                    )?.use { cursor ->
+                                        if (cursor.moveToFirst()) {
+                                            val id = cursor.getLong(0)
+                                            val contentUri = ContentUris.withAppendedId(collection, id)
+                                            val pendingIntent = MediaStore.createDeleteRequest(
+                                                context.contentResolver,
+                                                listOf(contentUri)
+                                            )
+                                            videoDeleteLauncher.launch(
+                                                IntentSenderRequest.Builder(pendingIntent.intentSender).build()
+                                            )
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    e.printStackTrace()
+                                }
+                            }
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete Video",
+                                tint = Color(0xFFEF4444)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         BannerAdView()
     }
 }
