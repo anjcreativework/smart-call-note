@@ -3,9 +3,11 @@ package com.example.smartcallrecorder
 import android.Manifest
 import android.app.Activity
 import android.content.ContentUris
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -170,6 +172,31 @@ fun BannerAdView() {
 fun CallRecorderApp() {
     val context = LocalContext.current
     val activity = context as? Activity
+
+    var selectedQuality by remember { mutableStateOf("1080p") }
+    var selectedFps by remember { mutableIntStateOf(60) }
+    var recordMicAudio by remember { mutableStateOf(true) }
+    val isScreenRecording by ScreenRecordService.isRecordingFlow.collectAsState()
+
+    val mediaProjectionManager = remember {
+        context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    }
+
+    val screenCaptureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val screenIntent = Intent(context, ScreenRecordService::class.java).apply {
+                action = ScreenRecordService.ACTION_START
+                putExtra(ScreenRecordService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenRecordService.EXTRA_DATA, result.data)
+                putExtra(ScreenRecordService.EXTRA_QUALITY, selectedQuality)
+                putExtra(ScreenRecordService.EXTRA_FPS, selectedFps)
+                putExtra(ScreenRecordService.EXTRA_AUDIO, recordMicAudio)
+            }
+            ContextCompat.startForegroundService(context, screenIntent)
+        }
+    }
     val categories = listOf("All", "StudioVoice", "Podcast", "Phone", "WhatsApp", "Messenger", "Telegram", "Viber", "SocialCall")
     var selectedCategory by remember { mutableStateOf("StudioVoice") }
     var filterCategory by remember { mutableStateOf("All") }
@@ -310,6 +337,94 @@ fun CallRecorderApp() {
                 color = Color(0xFF0F172A),
                 fontWeight = FontWeight.Bold
             )
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 0.dp, vertical = 8.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "HD Screen Recorder",
+                    color = Color(0xFF38BDF8),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf("720p", "1080p").forEach { resolution ->
+                        FilterChip(
+                            selected = selectedQuality == resolution,
+                            onClick = { if (!isScreenRecording) selectedQuality = resolution },
+                            enabled = !isScreenRecording,
+                            label = { Text(resolution) }
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    listOf(30, 60).forEach { frameRate ->
+                        FilterChip(
+                            selected = selectedFps == frameRate,
+                            onClick = { if (!isScreenRecording) selectedFps = frameRate },
+                            enabled = !isScreenRecording,
+                            label = { Text("$frameRate FPS") }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Record Microphone Audio", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+                    Switch(
+                        checked = recordMicAudio,
+                        onCheckedChange = { if (!isScreenRecording) recordMicAudio = it },
+                        enabled = !isScreenRecording
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        if (!isScreenRecording) {
+                            screenCaptureLauncher.launch(
+                                mediaProjectionManager.createScreenCaptureIntent()
+                            )
+                        } else {
+                            val stopIntent = Intent(context, ScreenRecordService::class.java).apply {
+                                action = ScreenRecordService.ACTION_STOP
+                            }
+                            context.startService(stopIntent)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isScreenRecording) Color(0xFFEF4444) else Color(0xFF2DD4BF)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isScreenRecording) {
+                            "Stop Screen Recording"
+                        } else {
+                            "Start Recording ($selectedQuality • $selectedFps FPS)"
+                        },
+                        color = if (isScreenRecording) Color.White else Color(0xFF0F172A),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(14.dp))
