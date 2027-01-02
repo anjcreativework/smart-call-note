@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -289,7 +290,15 @@ fun CallRecorderApp() {
         )
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(StudioBg).padding(16.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(StudioBg)
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(16.dp)
+            .padding(bottom = 24.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -569,8 +578,8 @@ fun CallRecorderApp() {
         }
 
         Spacer(Modifier.height(8.dp))
-        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(recordings, key = { it.absolutePath }) { file ->
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            recordings.forEach { file ->
                 val playingThis = currentlyPlaying == file.absolutePath
                 Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = StudioCard)) {
                     Row(
