@@ -2,6 +2,7 @@ package com.example.smartcallrecorder
 
 import android.Manifest
 import android.app.Activity
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -291,6 +293,25 @@ fun CallRecorderApp() {
             }
         }
 
+        Button(
+            onClick = {
+                val helperPageUrl = "https://app.anjcreativework.lk"
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(helperPageUrl))
+                context.startActivity(intent)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2DD4BF)),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = "Download Smart Call Helper",
+                color = Color(0xFF0F172A),
+                fontWeight = FontWeight.Bold
+            )
+        }
+
         Spacer(Modifier.height(14.dp))
 
         Card(
@@ -494,24 +515,25 @@ fun CallRecorderApp() {
                                 mediaPlayer = null
                                 currentlyPlaying = null
                             }
+
                             if (FileUtils.deleteRecording(context, file)) {
                                 recordings = FileUtils.getRecordings(context, filterCategory)
                             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                                 try {
-                                    val collection = android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                                    val selection = "${android.provider.MediaStore.Audio.Media.DATA}=?"
+                                    val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                                    val selection = "${MediaStore.Audio.Media.DATA}=?"
                                     val selectionArgs = arrayOf(file.absolutePath)
                                     context.contentResolver.query(
-                                        collection,
-                                        arrayOf(android.provider.MediaStore.Audio.Media._ID),
+                                        uri,
+                                        arrayOf(MediaStore.Audio.Media._ID),
                                         selection,
                                         selectionArgs,
                                         null
                                     )?.use { cursor ->
                                         if (cursor.moveToFirst()) {
                                             val id = cursor.getLong(0)
-                                            val contentUri = android.content.ContentUris.withAppendedId(collection, id)
-                                            val pendingIntent = android.provider.MediaStore.createDeleteRequest(
+                                            val contentUri = ContentUris.withAppendedId(uri, id)
+                                            val pendingIntent = MediaStore.createDeleteRequest(
                                                 context.contentResolver,
                                                 listOf(contentUri)
                                             )
@@ -526,7 +548,12 @@ fun CallRecorderApp() {
                                 }
                             }
                         }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = StudioRed, modifier = Modifier.size(20.dp))
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Delete",
+                                tint = Color(0xFFEF4444),
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
